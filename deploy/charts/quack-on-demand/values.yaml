@@ -274,6 +274,28 @@ s3:
   existingSecretAccessKeyKey: s3AccessKey
   existingSecretSecretKeyKey: s3SecretKey
 
+# --- Azure Blob / ADLS Gen2 through the pod's identity ------------------------
+# For a storage.dataPath of az://, azure:// or abfss://: the manager and every
+# node sign it with the service account's Azure identity (AKS Workload
+# Identity), no account key. Prerequisites: the cluster's OIDC issuer and the
+# workload identity webhook; a user-assigned identity with "Storage Blob Data
+# Contributor" on the account; a federated credential for
+# system:serviceaccount:<namespace>:<serviceAccount name>; and
+# serviceAccount.annotations."azure.workload.identity/client-id" set to the
+# identity's client id. See README, "Azure Blob with Workload Identity".
+azure:
+  # Storage account name (3-24 lowercase letters or digits). Needed for
+  # az:// paths; an abfss://<container>@<account>.dfs.core.windows.net/ path
+  # names it itself.
+  accountName: ""
+  # The azure extension's credential chain, ';'-separated tokens of cli,
+  # managed_identity, workload_identity, env, default. Empty =
+  # workload_identity;managed_identity.
+  credentialChain: ""
+  workloadIdentity:
+    # Labels the manager pod and every node pod azure.workload.identity/use=true.
+    enabled: false
+
 # --- Admin credentials -------------------------------------------------------
 # REQUIRED: admin.password or admin.existingSecret (the chart refuses to render
 # without one). The chart passes no static API key (there is no `apiKey` value

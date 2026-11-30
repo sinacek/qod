@@ -224,6 +224,31 @@ Why that is acceptable:
 
 When you need the wire encrypted (compliance such as SOC2 / HIPAA / PCI), run a service mesh (Istio / Linkerd) that injects mTLS between pods: the spawned nodes are then encrypted transparently, with no chart setting involved. The former `quackNode.tls.enabled` value (which set `QOD_NODE_DISABLE_SSL`) only applied to the embedded fallback client, removed with the DuckDB 2.0 bump.
 
+## Azure Blob with Workload Identity
+
+A data path on Azure Blob / ADLS Gen2 (`az://<container>/<prefix>/` or `abfss://<container>@<account>.dfs.core.windows.net/<prefix>/`) needs no account key on AKS: the manager and every node sign it with the service account's Azure identity.
+
+1. Cluster: OIDC issuer and the workload identity webhook on (`az aks update -g <rg> -n <cluster> --enable-oidc-issuer --enable-workload-identity`).
+2. Identity: a user-assigned managed identity with the role `Storage Blob Data Contributor` on the storage account (or the container).
+3. Federated credential: `az identity federated-credential create --name qod --identity-name <identity> -g <rg> --issuer <AKS OIDC issuer URL> --subject system:serviceaccount:<namespace>:<serviceAccount name>`. Nodes run under the same service account as the manager (`QOD_K8S_SERVICE_ACCOUNT`), so one credential covers both.
+4. Values:
+
+```yaml
+serviceAccount:
+  annotations:
+    azure.workload.identity/client-id: <identity client id>
+azure:
+  accountName: <storage account>      # not needed for an abfss:// path
+  workloadIdentity:
+    enabled: true
+storage:
+  dataPath: az://<container>/<prefix>/
+```
+
+The manager pod and every node pod then carry the label `azure.workload.identity/use: "true"`; the webhook mounts the federated token and sets `AZURE_*`, which the azure extension's credential chain (`azure.credentialChain`, default `workload_identity;managed_identity`) reads. A `QOD_AZURE_CONNECTION_STRING` in the manager's environment still wins over the identity, and a database with its own `objectStore` keys signs with those.
+
+Known limits: every node shares the manager's Azure identity, scoped on the node to the data paths it serves; a superuser's SQL on a node can read the projected token file (tenant users cannot: their file reads are refused, and with `QOD_NODE_ALLOW_LOCAL_FILES=false` nobody's are); managed storage (`QOD_MANAGED_STORE_*`) stays S3 only. A node whose identity does not work still starts, and the first statement reading the data path fails with the azure extension's authentication error.
+
 ## Operational notes
 
 - **Replicas** - default 1 (single manager, `Recreate` rollout). Set `replicaCount: 2` or more to enable active-active HA: all replicas serve REST + FlightSQL; one holds the Postgres advisory lock and runs singleton duties (reconcile, bootstrap). Replicas share the session secret stored in the control-plane database; `sessionJwtSecret` or `existingSessionJwtSecret` pins one instead (a pre-existing Secret MUST carry the value under the key `sessionJwtSecret`). See [guides/RESILIENCE.md](../../../guides/RESILIENCE.md). Each replica passes its pod IP (`QOD_POD_IP`, downward API) so its nodes call that replica back for verdicts, on port 20901; leave `env.QOD_INTERNAL_URL` unset (the chart refuses it at any replica count, and `env.QOD_INTERNAL_PORT` too, since its NetworkPolicies and container port are fixed).
