@@ -269,6 +269,36 @@ CREATE OR REPLACE SECRET quack_azure (
   CONNECTION_STRING '$(sql_quote "$QOD_AZURE_CONNECTION_STRING")',
   SCOPE [$data_scopes]
 );"
+    elif [[ -z "${objectStoreSql:-}" ]]; then
+      # No connection string: the instance's own identity signs (AKS workload identity, a VM's
+      # managed identity), as the aws chain does for s3 above. The AZURE_* variables it reads reach
+      # a local node because LocalQuackBackend keeps AZURE_* (NodeSecretFiles.SdkPrefixes); on
+      # Kubernetes the workload identity webhook injects them. Same rules as AzureCredentialChain
+      # on the manager, checked again here since a fleet storeEnv carries both values.
+      az_tok='(cli|managed_identity|workload_identity|env|default)'
+      az_chain="${QOD_AZURE_CREDENTIAL_CHAIN:-workload_identity;managed_identity}"
+      if [[ ! "$az_chain" =~ ^$az_tok(\;$az_tok)*$ ]]; then
+        echo "ERROR: QOD_AZURE_CREDENTIAL_CHAIN must be ';'-separated tokens of cli, managed_identity, workload_identity, env, default." >&2
+        exit 1
+      fi
+      az_account="${QOD_AZURE_ACCOUNT_NAME:-}"
+      if [[ -n "$az_account" && ! "$az_account" =~ ^[a-z0-9]{3,24}$ ]]; then
+        echo "ERROR: QOD_AZURE_ACCOUNT_NAME must be 3 to 24 lowercase letters or digits." >&2
+        exit 1
+      fi
+      account_line=""
+      if [[ -n "$az_account" ]]; then
+        account_line="
+  ACCOUNT_NAME '$(sql_quote "$az_account")',"
+      fi
+      set_data_scopes
+      STORAGE_SQL="$STORAGE_SQL
+CREATE OR REPLACE SECRET quack_azure (
+  TYPE azure,
+  PROVIDER credential_chain,
+  CHAIN '$(sql_quote "$az_chain")',$account_line
+  SCOPE [$data_scopes]
+);"
     fi
     ;;
 esac

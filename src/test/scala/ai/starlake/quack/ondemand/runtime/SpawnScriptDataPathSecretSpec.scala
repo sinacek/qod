@@ -146,14 +146,74 @@ private trait SpawnScriptDataPathSecretCases extends Matchers with SpawnScriptTe
       val sql = initSql(
         path,
         "QOD_AZURE_CONNECTION_STRING" -> "AccountName=acct;AccountKey=a2V5",
+        "QOD_AZURE_CREDENTIAL_CHAIN"  -> "workload_identity",
         "objectStoreSql"              -> own
       )
       secret(sql, "quack_azure") shouldBe None
       sql should include("INSTALL azure;")
     }
 
-    it should "create no Azure secret without the manager's connection string" in {
-      secret(initSql("az://cont/lakes/acme_lake"), "quack_azure") shouldBe None
+    it should "sign the data path with the credential chain when there is no connection string" in {
+      val sql   = initSql("az://cont/lakes/acme_lake/", "QOD_AZURE_ACCOUNT_NAME" -> "acct")
+      val azure = secret(sql, "quack_azure").getOrElse(fail(s"no quack_azure in:\n$sql"))
+      azure should include("PROVIDER credential_chain")
+      azure should include("CHAIN 'workload_identity;managed_identity'")
+      azure should include("ACCOUNT_NAME 'acct'")
+      azure should not include "CONNECTION_STRING"
+      scopesOf(azure) shouldBe Some(
+        List("az://cont/lakes/acme_lake/", "az://cont/lakes/acme_lake__br_")
+      )
+    }
+
+    it should "omit ACCOUNT_NAME when none is set" in {
+      val sql   = initSql("abfss://c@acct.dfs.core.windows.net/lake/")
+      val azure = secret(sql, "quack_azure").getOrElse(fail(s"no quack_azure in:\n$sql"))
+      azure should include("PROVIDER credential_chain")
+      azure should not include "ACCOUNT_NAME"
+    }
+
+    it should "honour QOD_AZURE_CREDENTIAL_CHAIN" in {
+      val sql = initSql("az://cont/lake", "QOD_AZURE_CREDENTIAL_CHAIN" -> "managed_identity")
+      secret(sql, "quack_azure").get should include("CHAIN 'managed_identity'")
+    }
+
+    it should "prefer the connection string over the chain" in {
+      val sql = initSql(
+        "az://cont/lake",
+        "QOD_AZURE_CONNECTION_STRING" -> "AccountName=acct;AccountKey=a2V5",
+        "QOD_AZURE_CREDENTIAL_CHAIN"  -> "managed_identity",
+        "QOD_AZURE_ACCOUNT_NAME"      -> "acct"
+      )
+      "CREATE OR REPLACE SECRET quack_azure".r.findAllIn(sql).size shouldBe 1
+      val azure = secret(sql, "quack_azure").get
+      azure should include("CONNECTION_STRING")
+      azure should not include "credential_chain"
+    }
+
+    it should "refuse a credential chain or an account name outside the Azure rules" in {
+      def refused(name: String, value: String) =
+        val (rc, err) = exitAndError(
+          "QOD_SPAWN_DRY_RUN" -> "1",
+          "schemaName"        -> "main",
+          "catalogAlias"      -> "acme_lake",
+          "dbName"            -> "acme_lake",
+          "kind"              -> "ducklake",
+          "dataPath"          -> "az://cont/lake/",
+          "pgHost"            -> "h",
+          "pgPort"            -> "5432",
+          "pgUser"            -> "u",
+          "pgPassword"        -> "p",
+          "QOD_NODE_ID"       -> "n1",
+          name                -> value
+        )
+        withClue(s"$name=$value: ") {
+          rc shouldBe 1
+          err should include(name)
+          err should not include value
+        }
+      refused("QOD_AZURE_CREDENTIAL_CHAIN", "workload_identity';SELECT 1;--")
+      refused("QOD_AZURE_CREDENTIAL_CHAIN", "workload_identity;bogus")
+      refused("QOD_AZURE_ACCOUNT_NAME", "Bad_Name")
     }
 
     it should "create no unscoped s3 secret, whatever signs the data path" in
@@ -384,8 +444,16 @@ class SpawnScriptDataPathSecretSpec extends AnyFlatSpec with SpawnScriptDataPath
     // A well-formed string naming no real account: which_secret reads scopes and connects to nothing.
     val conn = "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=a2V5;" +
       "EndpointSuffix=core.windows.net"
+    // The connection string and the credential chain sign the same scopes.
+    List("QOD_AZURE_CONNECTION_STRING" -> conn, "QOD_AZURE_ACCOUNT_NAME" -> "acct").foreach {
+      cred =>
+        withClue(s"${cred._1}: ")(azureWinners(cli, cred))
+    }
+  }
+
+  private def azureWinners(cli: Path, cred: (String, String)): Unit =
     def winners(dataPath: String, files: List[String]) =
-      val init = initSql(dataPath, "QOD_AZURE_CONNECTION_STRING" -> conn)
+      val init = initSql(dataPath, cred)
       val sql  = (List("INSTALL azure;", "LOAD azure;") ++ secret(init, "quack_azure").toList ++
         files.map(f => s"SELECT coalesce((SELECT name FROM which_secret('$f', 'azure')), 'none');"))
         .mkString("\n")
@@ -415,7 +483,6 @@ class SpawnScriptDataPathSecretSpec extends AnyFlatSpec with SpawnScriptDataPath
         "az://cont/lakes/a/part-0.parquet"
       )
     ) shouldBe List("quack_azure", "none", "none")
-  }
 
   it should "sign the data path with its own secret and a user's URL with the user's" in {
     val cli = cliOrCancel()
