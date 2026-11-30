@@ -30,7 +30,10 @@ class KubernetesQuackBackendSecuritySpec
   private val ns    = "default"
   private val image = "starlakeai/quack:test"
 
-  private def makeBackend(podTemplateEnabled: Boolean = false): KubernetesQuackBackend =
+  private def makeBackend(
+      podTemplateEnabled: Boolean = false,
+      azureWorkloadIdentity: Boolean = false
+  ): KubernetesQuackBackend =
     new KubernetesQuackBackend(
       client = server.getClient,
       namespace = ns,
@@ -42,6 +45,7 @@ class KubernetesQuackBackendSecuritySpec
       // Deterministic: the test JVM's own QOD_S3_* must not leak into the node-env Secret.
       readEnv = _ => None,
       podTemplateEnabled = podTemplateEnabled,
+      azureWorkloadIdentity = azureWorkloadIdentity,
       nodeKeys = ai.starlake.quack.edge.authz.NodeKeys.ephemeral(),
       nodeAuthzLimits = ai.starlake.quack.NodeAuthzLimitsConfig(),
       nodeFiles = ai.starlake.quack.NodeFilesConfig()
@@ -72,6 +76,37 @@ class KubernetesQuackBackendSecuritySpec
 
     c.getVolumeMounts.asScala.map(_.getMountPath) should contain allOf ("/tmp", "/duckdb-tmp")
     pod.getSpec.getVolumes.asScala.map(_.getName) should contain allOf ("tmp", "duckdb-tmp")
+
+  it should "label a node pod for Azure workload identity when asked, keeping no API token" in:
+    val tmpl =
+      """apiVersion: v1
+        |kind: Pod
+        |metadata:
+        |  labels:
+        |    team: data
+        |spec:
+        |  automountServiceAccountToken: true
+        |  containers:
+        |    - name: quack
+        |      image: placeholder""".stripMargin
+    val backend = makeBackend(podTemplateEnabled = true, azureWorkloadIdentity = true)
+    List(
+      baseSpec.copy(nodeId = "quack-sec-wi"),
+      baseSpec.copy(nodeId = "quack-sec-wi-tmpl", podTemplateYaml = Some(tmpl))
+    ).foreach { spec =>
+      backend.start(spec).unsafeRunSync()
+      val pod = server.getClient.pods.inNamespace(ns).withName(spec.nodeId).get()
+      withClue(spec.nodeId) {
+        pod.getMetadata.getLabels.get(KubernetesQuackBackend.AzureWorkloadIdentityLabel) shouldBe
+          "true"
+        pod.getSpec.getAutomountServiceAccountToken shouldBe false
+      }
+    }
+
+  it should "carry no Azure workload identity label by default" in:
+    makeBackend().start(baseSpec.copy(nodeId = "quack-sec-nowi")).unsafeRunSync()
+    val pod = server.getClient.pods.inNamespace(ns).withName("quack-sec-nowi").get()
+    pod.getMetadata.getLabels.containsKey("azure.workload.identity/use") shouldBe false
 
   it should "honor a custom runAsUser on the backend" in:
     val backend = new KubernetesQuackBackend(

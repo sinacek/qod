@@ -67,6 +67,10 @@ final class KubernetesQuackBackend(
     // Pod-level runAsUser/fsGroup for the default security posture (see buildPod). A pod template's
     // own securityContext.runAsUser (if set) wins over this default.
     runAsUser: Long = 1000L,
+    // k8s.azureWorkloadIdentity (QOD_K8S_AZURE_WORKLOAD_IDENTITY): label every pod for the AKS
+    // workload identity webhook, which mounts the service account's federated token and sets
+    // AZURE_* for the azure extension's credential chain (AzureCredentialChain).
+    azureWorkloadIdentity: Boolean = false,
     // Bound on stop()'s wait for the pod object to actually disappear (and on start()'s
     // poll for a Terminating twin to clear before retrying a 409'd create).
     stopTimeoutSec: Int = 60,
@@ -121,6 +125,7 @@ final class KubernetesQuackBackend(
     // Manager calls then round-robin across pods with mismatching auth
     // tokens, producing intermittent "Authentication failed".
     m.put("quack-node-id", spec.nodeId)
+    if azureWorkloadIdentity then m.put(KubernetesQuackBackend.AzureWorkloadIdentityLabel, "true")
     m
 
   private def buildPod(spec: NodeSpec, token: String): Pod =
@@ -1129,6 +1134,9 @@ final class KubernetesQuackBackend(
 end KubernetesQuackBackend
 
 object KubernetesQuackBackend:
+
+  /** The pod label the AKS workload identity webhook acts on. */
+  val AzureWorkloadIdentityLabel: String = "azure.workload.identity/use"
 
   /** Prefix of the per-pool Secret holding the sensitive metastore values. */
   val NodeEnvSecretPrefix: String = "qod-nodeenv"
