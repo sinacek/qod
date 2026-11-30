@@ -221,6 +221,37 @@ class DuckLakeInitializerSqlSpec extends AnyFlatSpec with Matchers:
     DuckLakeInitializer.storageSqlFor("/var/lake", none) shouldBe Nil
   }
 
+  it should "sign an Azure data path with the credential chain when there is no connection string" in {
+    val none = DuckDbExtensionSource(None)
+    val sql  = DuckLakeInitializer.storageSqlFor(
+      "az://c/p/",
+      none,
+      Map("QOD_AZURE_ACCOUNT_NAME" -> "acct").get
+    )
+    sql should have size 2
+    val secret = sql(1)
+    secret should include("CREATE OR REPLACE SECRET quack_azure")
+    secret should include("PROVIDER credential_chain")
+    secret should include("CHAIN 'workload_identity;managed_identity'")
+    secret should include("ACCOUNT_NAME 'acct'")
+    secret should not include "SCOPE"
+    secret should not include "CONNECTION_STRING"
+  }
+
+  it should "keep the connection string ahead of the credential chain" in {
+    val sql = DuckLakeInitializer.storageSqlFor(
+      "az://c/p/",
+      DuckDbExtensionSource(None),
+      Map(
+        "QOD_AZURE_CONNECTION_STRING" -> "AccountName=a;AccountKey=k",
+        "QOD_AZURE_ACCOUNT_NAME"      -> "acct"
+      ).get
+    )
+    sql should have size 2
+    sql(1) should include("CONNECTION_STRING 'AccountName=a;AccountKey=k'")
+    sql(1) should not include "credential_chain"
+  }
+
   it should "LOAD object-store extensions by path under an extension dir, never INSTALL" in {
     val src = DuckDbExtensionSource(Some("/opt/ext"))
     val s3  = DuckLakeInitializer.storageSqlFor("s3://b/p/", src)

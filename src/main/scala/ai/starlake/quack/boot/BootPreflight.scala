@@ -408,6 +408,16 @@ object BootPreflight extends LazyLogging:
     * tenant, and a tenant-less account is a superuser only with kind `admin` (issue #274). Reads
     * the configuration alone, before any socket opens.
     */
+  /** The Azure credential-chain settings (`AzureCredentialChain`), read from the manager's
+    * environment: every node gets the same values, and DuckDB would accept a bad chain at CREATE
+    * and fail only at a node's first read.
+    */
+  def checkAzureStore(readEnv: String => Option[String]): Either[String, Unit] =
+    import ai.starlake.quack.ondemand.runtime.AzureCredentialChain as A
+    A.chainError(readEnv(A.ChainEnv))
+      .orElse(A.accountError(readEnv(A.AccountEnv)))
+      .toLeft(())
+
   def checkAdminKind(raw: String): Either[String, Unit] =
     UserKind.normalize(raw) match
       case Right(UserKind.Admin) => Right(())

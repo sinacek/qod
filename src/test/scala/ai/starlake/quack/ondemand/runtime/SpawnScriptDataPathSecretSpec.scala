@@ -445,9 +445,8 @@ class SpawnScriptDataPathSecretSpec extends AnyFlatSpec with SpawnScriptDataPath
     val conn = "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=a2V5;" +
       "EndpointSuffix=core.windows.net"
     // The connection string and the credential chain sign the same scopes.
-    List("QOD_AZURE_CONNECTION_STRING" -> conn, "QOD_AZURE_ACCOUNT_NAME" -> "acct").foreach {
-      cred =>
-        withClue(s"${cred._1}: ")(azureWinners(cli, cred))
+    List("QOD_AZURE_CONNECTION_STRING" -> conn, "QOD_AZURE_ACCOUNT_NAME" -> "acct").foreach { cred =>
+      withClue(s"${cred._1}: ")(azureWinners(cli, cred))
     }
   }
 

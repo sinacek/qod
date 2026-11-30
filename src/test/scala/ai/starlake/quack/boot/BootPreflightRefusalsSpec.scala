@@ -35,6 +35,32 @@ class BootPreflightRefusalsSpec extends AnyFlatSpec with Matchers:
   private val noEnv: String => Option[String]             = _ => None
   private def keyEnv(v: String): String => Option[String] = Map("QOD_API_KEY" -> v).get
 
+  "checkAzureStore" should "refuse a credential chain outside the azure extension's tokens" in
+    List("workload_identity;bogus", "workload_identity';SELECT 1;--", "workload_identity;")
+      .foreach { v =>
+        val r = BootPreflight.checkAzureStore(Map("QOD_AZURE_CREDENTIAL_CHAIN" -> v).get)
+        withClue(v) {
+          r.isLeft shouldBe true
+          r.left.toOption.get should include("QOD_AZURE_CREDENTIAL_CHAIN")
+          r.left.toOption.get should not include v
+        }
+      }
+
+  it should "refuse an account name that is no storage account name" in {
+    val r = BootPreflight.checkAzureStore(Map("QOD_AZURE_ACCOUNT_NAME" -> "ACCT").get)
+    r.isLeft shouldBe true
+    r.left.toOption.get should include("QOD_AZURE_ACCOUNT_NAME")
+  }
+
+  it should "pass when unset, and on any chain of allowed tokens" in {
+    BootPreflight.checkAzureStore(noEnv) shouldBe Right(())
+    List("default", "cli;env", "workload_identity;managed_identity").foreach { v =>
+      BootPreflight.checkAzureStore(
+        Map("QOD_AZURE_CREDENTIAL_CHAIN" -> v, "QOD_AZURE_ACCOUNT_NAME" -> "acct01").get
+      ) shouldBe Right(())
+    }
+  }
+
   "checkRetiredSettings" should "warn, not refuse, a non-blank QOD_API_KEY or quack-on-demand.apiKey" in {
     BootPreflight.checkRetiredSettings(keyEnv("k1"), ConfigFactory.empty()) shouldBe
       Right(List(BootPreflight.IgnoredApiKeyWarning))

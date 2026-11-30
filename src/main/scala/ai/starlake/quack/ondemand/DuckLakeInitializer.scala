@@ -339,7 +339,11 @@ object DuckLakeInitializer extends LazyLogging:
     *
     * Returns Nil for local-filesystem `dataPath` values - no extension needed.
     */
-  private[ondemand] def storageSqlFor(dataPath: String, ext: DuckDbExtensionSource): List[String] =
+  private[ondemand] def storageSqlFor(
+      dataPath: String,
+      ext: DuckDbExtensionSource,
+      readEnv: String => Option[String] = sys.env.get
+  ): List[String] =
     val lower = dataPath.toLowerCase(Locale.ROOT)
     if lower.startsWith("s3://") || lower.startsWith("s3a://") ||
       lower.startsWith("gs://") || lower.startsWith("r2://")
@@ -371,13 +375,20 @@ object DuckLakeInitializer extends LazyLogging:
       lower.startsWith("abfss://")
     then
       val install = ext.loadSql("azure")
-      val secret  = sys.env.get("QOD_AZURE_CONNECTION_STRING").filter(_.nonEmpty).map { cs =>
-        s"""CREATE OR REPLACE SECRET quack_azure (
-           |  TYPE azure,
-           |  CONNECTION_STRING ${duckdbLiteral(cs)}
-           |)""".stripMargin
-      }
-      List(install) ++ secret.toList
+      // The connection string when the manager holds one, else the instance's own identity
+      // (AzureCredentialChain: AKS workload identity, a VM's managed identity).
+      val secret = readEnv("QOD_AZURE_CONNECTION_STRING").filter(_.nonEmpty) match
+        case Some(cs) =>
+          s"""CREATE OR REPLACE SECRET quack_azure (
+             |  TYPE azure,
+             |  CONNECTION_STRING ${duckdbLiteral(cs)}
+             |)""".stripMargin
+        case None =>
+          runtime.AzureCredentialChain.secretSql(
+            runtime.AzureCredentialChain.chainOf(readEnv(runtime.AzureCredentialChain.ChainEnv)),
+            readEnv(runtime.AzureCredentialChain.AccountEnv).getOrElse("")
+          )
+      List(install, secret)
     else Nil
 
   /** DuckDB SQL string literal: wrap in single quotes, double any embedded `'`. */
