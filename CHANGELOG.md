@@ -12,6 +12,18 @@
 
 ### Added
 
+- **Azure Blob / ADLS Gen2 through the instance's identity.** An `az://`, `azure://` or `abfss://`
+  data path can sign with no account key: set `QOD_AZURE_CREDENTIAL_CHAIN` (the azure extension's
+  chain, `;`-separated `cli`, `managed_identity`, `workload_identity`, `env`, `default`;
+  `workload_identity` when empty) or `QOD_AZURE_ACCOUNT_NAME`, and the manager and every node sign
+  the data path with `PROVIDER credential_chain`, scoped to that path. On AKS,
+  `QOD_K8S_AZURE_WORKLOAD_IDENTITY=true` (chart: `azure.workloadIdentity.enabled`) labels node pods
+  for the workload identity webhook; the chart's README walks through the identity and the
+  federated credential. Opt-in: with neither variable set, nothing changes. A
+  `QOD_AZURE_CONNECTION_STRING` still wins, and a database with its own keys signs with those. Boot
+  refuses a chain outside those tokens or an account name that is not 3 to 24 lowercase letters or
+  digits. The manager and node images ship the azure extension.
+
 - **Modules can link the admin console to their own pages.** `ManagerModule.consoleLinks` (empty
   by default) lists `ConsoleLink(id, label, href, audience)`: the console shows each link at the
   top of its sidebar to its audience (`Tenant`, a tenant's admins and users; `Staff`, platform

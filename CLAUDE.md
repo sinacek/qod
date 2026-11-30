@@ -461,9 +461,11 @@ embedded DuckDB in `DuckLakeInitializer` does): the data path signs with `qod_da
 `QOD_S3_*` keys, or `PROVIDER credential_chain` after `INSTALL aws` / `LOAD aws` when there are none)
 or the database's own `qod_db_store`, scoped to the data path and its branches' `<path>__br_` prefix
 (a branch node: the parent's and its own), every key named; `quack_azure`, the manager's
-`QOD_AZURE_CONNECTION_STRING` or, without one, `PROVIDER credential_chain` (`QOD_AZURE_CREDENTIAL_CHAIN`,
-default `workload_identity;managed_identity`, and `QOD_AZURE_ACCOUNT_NAME`, both `CloudSettingKeys`,
-checked by `AzureCredentialChain` at boot and again by the spawn scripts; AKS Workload Identity through
+`QOD_AZURE_CONNECTION_STRING` or, without one and only when either of `QOD_AZURE_CREDENTIAL_CHAIN`
+(default `workload_identity`) and `QOD_AZURE_ACCOUNT_NAME` is set, `PROVIDER credential_chain` (both
+`CloudSettingKeys`, so never an inherited secret, checked raw by `AzureCredentialChain` at boot and
+again by the spawn scripts; fleet nodes get no `AZURE_*` of the server's, so only a system-assigned
+managed identity or `cli` works there; AKS Workload Identity through
 `QOD_K8S_AZURE_WORKLOAD_IDENTITY`, which labels node pods `azure.workload.identity/use`), exists under the
 same two rules: only on a row with no `objectStore`, and scoped to those data scopes. When httpfs loads, qod-node resets the
 GLOBAL settings httpfs copied from `AWS_*` / `DUCKDB_S3_*` to their defaults

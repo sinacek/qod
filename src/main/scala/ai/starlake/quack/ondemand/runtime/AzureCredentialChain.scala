@@ -13,15 +13,28 @@ object AzureCredentialChain:
   val ChainEnv   = "QOD_AZURE_CREDENTIAL_CHAIN"
   val AccountEnv = "QOD_AZURE_ACCOUNT_NAME"
 
-  /** Used when [[ChainEnv]] is unset or blank. */
-  val Default = "workload_identity;managed_identity"
+  /** Used when [[ChainEnv]] is unset or empty. `workload_identity` alone: with `managed_identity`
+    * after it, a pod whose webhook or federated credential is missing would sign through IMDS with
+    * the node pool's identity, one nobody chose. A VM names `managed_identity` itself.
+    */
+  val Default = "workload_identity"
 
-  private val Token   = "(cli|managed_identity|workload_identity|env|default)"
-  private val ChainRe = s"^$Token(;$Token)*$$".r
-  private val Account = "^[a-z0-9]{3,24}$".r
+  /** Whether the chain signs at all: opt-in, by setting either variable. Without both, an Azure
+    * data path gets no `quack_azure` (as before this setting existed), so a deployment that signs
+    * through its own initSql secret or the `azure_*` settings keeps doing so.
+    */
+  def enabled(chain: Option[String], account: Option[String]): Boolean =
+    chain.exists(_.nonEmpty) || account.exists(_.nonEmpty)
 
-  /** The chain to use for a raw setting: [[Default]] when blank. */
-  def chainOf(raw: Option[String]): String = raw.map(_.trim).filter(_.nonEmpty).getOrElse(Default)
+  private val Token = "(cli|managed_identity|workload_identity|env|default)"
+  // \z, not $: Java's $ also matches before a final line break.
+  private val ChainRe = s"^$Token(;$Token)*\\z".r
+  private val Account = "^[a-z0-9]{3,24}\\z".r
+
+  /** The chain to use for a raw setting: [[Default]] when empty. Never trimmed: the spawn scripts
+    * read the raw value nodes receive, so a padded one is refused here as it would be there.
+    */
+  def chainOf(raw: Option[String]): String = raw.filter(_.nonEmpty).getOrElse(Default)
 
   /** Why `raw` is no chain the azure extension reads, naming the variable, never the value. */
   def chainError(raw: Option[String]): Option[String] =
@@ -33,7 +46,6 @@ object AzureCredentialChain:
   /** Why `raw` is no storage account name, naming the variable, never the value. */
   def accountError(raw: Option[String]): Option[String] =
     raw
-      .map(_.trim)
       .filter(_.nonEmpty)
       .filter(Account.findFirstIn(_).isEmpty)
       .map(_ => s"$AccountEnv must be 3 to 24 lowercase letters or digits")

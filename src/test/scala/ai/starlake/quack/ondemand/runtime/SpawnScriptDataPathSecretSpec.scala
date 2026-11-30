@@ -157,7 +157,7 @@ private trait SpawnScriptDataPathSecretCases extends Matchers with SpawnScriptTe
       val sql   = initSql("az://cont/lakes/acme_lake/", "QOD_AZURE_ACCOUNT_NAME" -> "acct")
       val azure = secret(sql, "quack_azure").getOrElse(fail(s"no quack_azure in:\n$sql"))
       azure should include("PROVIDER credential_chain")
-      azure should include("CHAIN 'workload_identity;managed_identity'")
+      azure should include("CHAIN 'workload_identity'")
       azure should include("ACCOUNT_NAME 'acct'")
       azure should not include "CONNECTION_STRING"
       scopesOf(azure) shouldBe Some(
@@ -165,8 +165,17 @@ private trait SpawnScriptDataPathSecretCases extends Matchers with SpawnScriptTe
       )
     }
 
+    it should "create no Azure secret when neither chain setting is set, as before" in {
+      val sql = initSql("az://cont/lakes/acme_lake", "QOD_AZURE_ACCOUNT_NAME" -> "")
+      secret(sql, "quack_azure") shouldBe None
+      sql should include("INSTALL azure;")
+    }
+
     it should "omit ACCOUNT_NAME when none is set" in {
-      val sql   = initSql("abfss://c@acct.dfs.core.windows.net/lake/")
+      val sql = initSql(
+        "abfss://c@acct.dfs.core.windows.net/lake/",
+        "QOD_AZURE_CREDENTIAL_CHAIN" -> "workload_identity"
+      )
       val azure = secret(sql, "quack_azure").getOrElse(fail(s"no quack_azure in:\n$sql"))
       azure should include("PROVIDER credential_chain")
       azure should not include "ACCOUNT_NAME"

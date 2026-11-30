@@ -374,21 +374,23 @@ object DuckLakeInitializer extends LazyLogging:
     else if lower.startsWith("az://") || lower.startsWith("azure://") ||
       lower.startsWith("abfss://")
     then
+      import runtime.AzureCredentialChain as A
       val install = ext.loadSql("azure")
-      // The connection string when the manager holds one, else the instance's own identity
-      // (AzureCredentialChain: AKS workload identity, a VM's managed identity).
-      val secret = readEnv("QOD_AZURE_CONNECTION_STRING").filter(_.nonEmpty) match
+      // The connection string when the manager holds one, else, when opted in, the instance's own
+      // identity (AzureCredentialChain: AKS workload identity, a VM's managed identity).
+      val chain   = readEnv(A.ChainEnv)
+      val account = readEnv(A.AccountEnv)
+      val secret  = readEnv("QOD_AZURE_CONNECTION_STRING").filter(_.nonEmpty) match
         case Some(cs) =>
-          s"""CREATE OR REPLACE SECRET quack_azure (
+          Some(s"""CREATE OR REPLACE SECRET quack_azure (
              |  TYPE azure,
              |  CONNECTION_STRING ${duckdbLiteral(cs)}
-             |)""".stripMargin
+             |)""".stripMargin)
         case None =>
-          runtime.AzureCredentialChain.secretSql(
-            runtime.AzureCredentialChain.chainOf(readEnv(runtime.AzureCredentialChain.ChainEnv)),
-            readEnv(runtime.AzureCredentialChain.AccountEnv).getOrElse("")
+          Option.when(A.enabled(chain, account))(
+            A.secretSql(A.chainOf(chain), account.getOrElse(""))
           )
-      List(install, secret)
+      List(install) ++ secret.toList
     else Nil
 
   /** DuckDB SQL string literal: wrap in single quotes, double any embedded `'`. */

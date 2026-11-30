@@ -290,7 +290,9 @@ azure:
   accountName: ""
   # The azure extension's credential chain, ';'-separated tokens of cli,
   # managed_identity, workload_identity, env, default. Empty =
-  # workload_identity;managed_identity.
+  # workload_identity when workloadIdentity.enabled, else no chain at all (an
+  # Azure data path then signs only with QOD_AZURE_CONNECTION_STRING or a
+  # database's own keys).
   credentialChain: ""
   workloadIdentity:
     # Labels the manager pod and every node pod azure.workload.identity/use=true.

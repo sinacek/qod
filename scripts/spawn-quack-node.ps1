@@ -309,20 +309,21 @@ CREATE OR REPLACE SECRET quack_azure (
   SCOPE [$dataScopes]
 );
 "@
-    } elseif ([string]::IsNullOrEmpty($objectStoreSql)) {
-      # No connection string: the instance's own identity signs (a VM's managed identity, workload
-      # identity), as in spawn-quack-node.sh. Same rules as AzureCredentialChain on the manager.
+    } elseif ([string]::IsNullOrEmpty($objectStoreSql) -and -not ([string]::IsNullOrEmpty($env:QOD_AZURE_CREDENTIAL_CHAIN) -and [string]::IsNullOrEmpty($env:QOD_AZURE_ACCOUNT_NAME))) {
+      # No connection string, and the operator opted in (either variable set): the instance's own
+      # identity signs (a VM's managed identity, workload identity), as in spawn-quack-node.sh.
+      # Same rules as AzureCredentialChain on the manager; \z, as $ matches before a final newline.
       $azTok = '(cli|managed_identity|workload_identity|env|default)'
       $azChain = [Environment]::GetEnvironmentVariable('QOD_AZURE_CREDENTIAL_CHAIN')
-      if ([string]::IsNullOrEmpty($azChain)) { $azChain = 'workload_identity;managed_identity' }
-      if ($azChain -cnotmatch "^$azTok(;$azTok)*$") {
+      if ([string]::IsNullOrEmpty($azChain)) { $azChain = 'workload_identity' }
+      if ($azChain -cnotmatch "^$azTok(;$azTok)*\z") {
         [Console]::Error.WriteLine("ERROR: QOD_AZURE_CREDENTIAL_CHAIN must be ';'-separated tokens of cli, managed_identity, workload_identity, env, default.")
         Exit-Spawn 1
       }
       $azAccount = [Environment]::GetEnvironmentVariable('QOD_AZURE_ACCOUNT_NAME')
       $accountLine = ''
       if (-not [string]::IsNullOrEmpty($azAccount)) {
-        if ($azAccount -cnotmatch '^[a-z0-9]{3,24}$') {
+        if ($azAccount -cnotmatch '^[a-z0-9]{3,24}\z') {
           [Console]::Error.WriteLine("ERROR: QOD_AZURE_ACCOUNT_NAME must be 3 to 24 lowercase letters or digits.")
           Exit-Spawn 1
         }

@@ -44,6 +44,10 @@ class NodeSecretFilesSpec extends AnyFlatSpec with Matchers with SpawnScriptTemp
       (NodeSecretFiles.CloudSettingKeys ++ NodeSecretFiles.CloudCredKeys).toSet
   }
 
+  it should "reach a local node: no store setting reads as an inherited secret" in {
+    NodeSecretFiles.CloudSettingKeys.filter(NodeSecretFiles.isInheritedSecret) shouldBe empty
+  }
+
   it should "be the settings fleet join takes from an assignment's storeEnv" in {
     keyList("cli/src/qod_cli/fleet_join.py", "_CLOUD_SETTING_KEYS = (", ")") shouldBe
       NodeSecretFiles.CloudSettingKeys

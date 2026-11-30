@@ -191,7 +191,9 @@ object NodeSecretFiles extends LazyLogging:
     * are kept: an operator may rely on DuckDB's credential chain reading them.
     */
   def isInheritedSecret(name: String): Boolean =
-    !SdkPrefixes.exists(p => name.toUpperCase(java.util.Locale.ROOT).startsWith(p)) &&
+    // A store setting is no secret (QOD_AZURE_CREDENTIAL_CHAIN names a chain, not a credential).
+    !CloudSettingKeys.contains(name) &&
+      !SdkPrefixes.exists(p => name.toUpperCase(java.util.Locale.ROOT).startsWith(p)) &&
       (SecretNamePattern.matches(name) || KeySegmentPattern.matches(name))
 
   /** The values to deliver by file, keyed by canonical name. The metastore (tenant-admin input)

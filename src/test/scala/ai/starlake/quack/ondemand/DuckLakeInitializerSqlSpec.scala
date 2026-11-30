@@ -232,10 +232,15 @@ class DuckLakeInitializerSqlSpec extends AnyFlatSpec with Matchers:
     val secret = sql(1)
     secret should include("CREATE OR REPLACE SECRET quack_azure")
     secret should include("PROVIDER credential_chain")
-    secret should include("CHAIN 'workload_identity;managed_identity'")
+    secret should include("CHAIN 'workload_identity'")
     secret should include("ACCOUNT_NAME 'acct'")
     secret should not include "SCOPE"
     secret should not include "CONNECTION_STRING"
+  }
+
+  it should "create no Azure secret when neither chain setting is set" in {
+    DuckLakeInitializer.storageSqlFor("az://c/p/", DuckDbExtensionSource(None), _ => None) shouldBe
+      List("INSTALL azure; LOAD azure;")
   }
 
   it should "keep the connection string ahead of the credential chain" in {

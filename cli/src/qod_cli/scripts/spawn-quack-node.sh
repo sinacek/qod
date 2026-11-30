@@ -269,14 +269,15 @@ CREATE OR REPLACE SECRET quack_azure (
   CONNECTION_STRING '$(sql_quote "$QOD_AZURE_CONNECTION_STRING")',
   SCOPE [$data_scopes]
 );"
-    elif [[ -z "${objectStoreSql:-}" ]]; then
-      # No connection string: the instance's own identity signs (AKS workload identity, a VM's
-      # managed identity), as the aws chain does for s3 above. The AZURE_* variables it reads reach
+    elif [[ -z "${objectStoreSql:-}" && ( -n "${QOD_AZURE_CREDENTIAL_CHAIN:-}" || -n "${QOD_AZURE_ACCOUNT_NAME:-}" ) ]]; then
+      # No connection string, and the operator opted in (either variable set): the instance's own
+      # identity signs (AKS workload identity, a VM's managed identity), as the aws chain does for
+      # s3 above. Opt-in, so a node that signs through its own initSql secret keeps doing so. The AZURE_* variables it reads reach
       # a local node because LocalQuackBackend keeps AZURE_* (NodeSecretFiles.SdkPrefixes); on
       # Kubernetes the workload identity webhook injects them. Same rules as AzureCredentialChain
       # on the manager, checked again here since a fleet storeEnv carries both values.
       az_tok='(cli|managed_identity|workload_identity|env|default)'
-      az_chain="${QOD_AZURE_CREDENTIAL_CHAIN:-workload_identity;managed_identity}"
+      az_chain="${QOD_AZURE_CREDENTIAL_CHAIN:-workload_identity}"
       if [[ ! "$az_chain" =~ ^$az_tok(\;$az_tok)*$ ]]; then
         echo "ERROR: QOD_AZURE_CREDENTIAL_CHAIN must be ';'-separated tokens of cli, managed_identity, workload_identity, env, default." >&2
         exit 1

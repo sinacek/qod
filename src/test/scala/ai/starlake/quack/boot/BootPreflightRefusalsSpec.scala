@@ -46,6 +46,18 @@ class BootPreflightRefusalsSpec extends AnyFlatSpec with Matchers:
         }
       }
 
+  it should "refuse a padded or blank value, as the spawn scripts do" in {
+    List(" workload_identity", "workload_identity ", "  ").foreach { v =>
+      withClue(s"[$v]")(
+        BootPreflight.checkAzureStore(Map("QOD_AZURE_CREDENTIAL_CHAIN" -> v).get).isLeft shouldBe
+          true
+      )
+    }
+    BootPreflight.checkAzureStore(Map("QOD_AZURE_ACCOUNT_NAME" -> " acct").get).isLeft shouldBe
+      true
+    BootPreflight.checkAzureStore(Map("QOD_AZURE_CREDENTIAL_CHAIN" -> "").get) shouldBe Right(())
+  }
+
   it should "refuse an account name that is no storage account name" in {
     val r = BootPreflight.checkAzureStore(Map("QOD_AZURE_ACCOUNT_NAME" -> "ACCT").get)
     r.isLeft shouldBe true

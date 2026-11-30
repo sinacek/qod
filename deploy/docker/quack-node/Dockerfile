@@ -84,6 +84,10 @@ install -m 0755 "/tmp/qod-node-binaries/$PLATFORM/qod-node" /opt/qod-node/bin/qo
 # Pre-install the runtime extensions so the pod needs no outbound internet on first ATTACH.
 mkdir -p /opt/duckdb-extensions
 HOME=/opt/duckdb-extensions duckdb -c "INSTALL ducklake; INSTALL postgres; INSTALL quack; INSTALL httpfs; INSTALL aws;"
+# azure on its own: an Azure data path loads it at node start, where the root filesystem is read-only.
+HOME=/opt/duckdb-extensions duckdb -c "INSTALL azure;"
+HOME=/opt/duckdb-extensions duckdb -noheader -list -c "SELECT extension_name FROM duckdb_extensions() WHERE installed AND extension_name = 'azure'" | grep -qx azure \
+  || { echo "extension azure is not installed" >&2; exit 1; }
 chmod -R a+rX /opt/duckdb-extensions
 EOF
 
