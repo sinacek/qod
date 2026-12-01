@@ -334,8 +334,9 @@ object DuckLakeInitializer extends LazyLogging:
         )
 
   /** Emit the SQL needed for httpfs / azure secrets when the data path lives on object storage.
-    * Same shape `spawn-quack-node.sh` produces. Reads credentials from this process's env; the
-    * manager pod / native jar already exports them for the JVM to see.
+    * Same shape `spawn-quack-node.sh` produces. Reads credentials from this process's env
+    * (`readEnv`, which tests replace); the manager pod / native jar already exports them for the
+    * JVM to see.
     *
     * Returns Nil for local-filesystem `dataPath` values - no extension needed.
     */
@@ -350,17 +351,17 @@ object DuckLakeInitializer extends LazyLogging:
     then
       val install = ext.loadSql("httpfs")
       val secret  = for
-        key    <- sys.env.get("QOD_S3_ACCESS_KEY_ID").filter(_.nonEmpty)
-        secret <- sys.env.get("QOD_S3_SECRET_ACCESS_KEY").filter(_.nonEmpty)
+        key    <- readEnv("QOD_S3_ACCESS_KEY_ID").filter(_.nonEmpty)
+        secret <- readEnv("QOD_S3_SECRET_ACCESS_KEY").filter(_.nonEmpty)
       yield
-        val ep = sys.env
-          .getOrElse("QOD_S3_ENDPOINT", "")
+        val ep = readEnv("QOD_S3_ENDPOINT")
+          .getOrElse("")
           .stripPrefix("http://")
           .stripPrefix("https://")
           .stripSuffix("/")
-        val region   = sys.env.getOrElse("QOD_S3_REGION", "us-east-1")
-        val urlStyle = sys.env.getOrElse("QOD_S3_URL_STYLE", "path")
-        val useSsl   = sys.env.getOrElse("QOD_S3_USE_SSL", "true")
+        val region   = readEnv("QOD_S3_REGION").getOrElse("us-east-1")
+        val urlStyle = readEnv("QOD_S3_URL_STYLE").getOrElse("path")
+        val useSsl   = readEnv("QOD_S3_USE_SSL").getOrElse("true")
         s"""CREATE OR REPLACE SECRET quack_s3 (
            |  TYPE s3,
            |  KEY_ID ${duckdbLiteral(key)},
@@ -374,22 +375,16 @@ object DuckLakeInitializer extends LazyLogging:
     else if lower.startsWith("az://") || lower.startsWith("azure://") ||
       lower.startsWith("abfss://")
     then
-      import runtime.AzureCredentialChain as A
       val install = ext.loadSql("azure")
-      // The connection string when the manager holds one, else, when opted in, the instance's own
-      // identity (AzureCredentialChain: AKS workload identity, a VM's managed identity).
-      val chain   = readEnv(A.ChainEnv)
-      val account = readEnv(A.AccountEnv)
-      val secret  = readEnv("QOD_AZURE_CONNECTION_STRING").filter(_.nonEmpty) match
-        case Some(cs) =>
-          Some(s"""CREATE OR REPLACE SECRET quack_azure (
-             |  TYPE azure,
-             |  CONNECTION_STRING ${duckdbLiteral(cs)}
-             |)""".stripMargin)
-        case None =>
-          Option.when(A.enabled(chain, account))(
-            A.secretSql(A.chainOf(chain), account.getOrElse(""))
-          )
+      // The connection string only. Without one the manager creates no Azure secret: its init
+      // (CREATE SECRET, ATTACH, CREATE SCHEMA) reads and writes no data file, so it needs no
+      // credential, and the nodes sign the data path themselves (AzureCredentialChain).
+      val secret = readEnv("QOD_AZURE_CONNECTION_STRING").filter(_.nonEmpty).map { cs =>
+        s"""CREATE OR REPLACE SECRET quack_azure (
+           |  TYPE azure,
+           |  CONNECTION_STRING ${duckdbLiteral(cs)}
+           |)""".stripMargin
+      }
       List(install) ++ secret.toList
     else Nil
 

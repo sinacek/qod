@@ -62,7 +62,7 @@ final case class K8sConfig(
     @field @ConfigField(
       envVar = "QOD_K8S_AZURE_WORKLOAD_IDENTITY",
       description =
-        "Label node pods azure.workload.identity/use=true so the AKS webhook injects the service account's federated Azure token (an Azure data path then signs with QOD_K8S_SERVICE_ACCOUNT's Azure identity)."
+        "Label azure.workload.identity/use=true the node pods whose database signs its Azure data path through the credential chain (QOD_AZURE_CREDENTIAL_CHAIN or QOD_AZURE_ACCOUNT_NAME set, no QOD_AZURE_CONNECTION_STRING, no keys of its own), so the AKS webhook mounts QOD_K8S_SERVICE_ACCOUNT's federated Azure token. The label alone opts nothing in. It applies to pods created after the change: restart the nodes."
     )
     azureWorkloadIdentity: Boolean = false
 )

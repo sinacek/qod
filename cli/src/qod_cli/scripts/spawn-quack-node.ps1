@@ -329,6 +329,15 @@ CREATE OR REPLACE SECRET quack_azure (
         }
         $accountLine = "`n  ACCOUNT_NAME '$(Sql-Quote $azAccount)',"
       }
+      # A path whose authority (between :// and the first /) holds no '.' names no storage
+      # account: the azure extension then reads the account from the secret, and with none it
+      # throws an internal error at the first data read that invalidates the whole database.
+      $azRest = $dataPath.Substring($dataPath.IndexOf('://') + 3)
+      $azAuthority = $azRest.Split('/')[0]
+      if ([string]::IsNullOrEmpty($azAccount) -and -not $azAuthority.Contains('.')) {
+        [Console]::Error.WriteLine("ERROR: this database's Azure data path names no storage account: set QOD_AZURE_ACCOUNT_NAME, or use a fully qualified path (az://<account>.blob.core.windows.net/<container>/ or abfss://<container>@<account>.dfs.core.windows.net/).")
+        Exit-Spawn 1
+      }
       $dataScopes = Get-DataScopes
       $storageSql += @"
 

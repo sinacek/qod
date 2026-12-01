@@ -221,29 +221,19 @@ class DuckLakeInitializerSqlSpec extends AnyFlatSpec with Matchers:
     DuckLakeInitializer.storageSqlFor("/var/lake", none) shouldBe Nil
   }
 
-  it should "sign an Azure data path with the credential chain when there is no connection string" in {
-    val none = DuckDbExtensionSource(None)
-    val sql  = DuckLakeInitializer.storageSqlFor(
-      "az://c/p/",
-      none,
-      Map("QOD_AZURE_ACCOUNT_NAME" -> "acct").get
+  it should "create no Azure secret on the manager without a connection string, chain or not" in {
+    // The init reads and writes no data file, so the manager signs nothing with the chain.
+    val chain = Map(
+      "QOD_AZURE_ACCOUNT_NAME"     -> "acct",
+      "QOD_AZURE_CREDENTIAL_CHAIN" -> "workload_identity"
     )
-    sql should have size 2
-    val secret = sql(1)
-    secret should include("CREATE OR REPLACE SECRET quack_azure")
-    secret should include("PROVIDER credential_chain")
-    secret should include("CHAIN 'workload_identity'")
-    secret should include("ACCOUNT_NAME 'acct'")
-    secret should not include "SCOPE"
-    secret should not include "CONNECTION_STRING"
+    List[String => Option[String]](chain.get, _ => None).foreach { env =>
+      DuckLakeInitializer.storageSqlFor("az://c/p/", DuckDbExtensionSource(None), env) shouldBe
+        List("INSTALL azure; LOAD azure;")
+    }
   }
 
-  it should "create no Azure secret when neither chain setting is set" in {
-    DuckLakeInitializer.storageSqlFor("az://c/p/", DuckDbExtensionSource(None), _ => None) shouldBe
-      List("INSTALL azure; LOAD azure;")
-  }
-
-  it should "keep the connection string ahead of the credential chain" in {
+  it should "sign with the connection string when the manager holds one" in {
     val sql = DuckLakeInitializer.storageSqlFor(
       "az://c/p/",
       DuckDbExtensionSource(None),

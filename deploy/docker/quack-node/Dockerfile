@@ -12,6 +12,8 @@
 #   pgHost / pgPort / pgUser / dbName / schemaName / dataPath
 #                            - merged from defaultMetastore + spec.metastore
 #   QOD_S3_ENDPOINT / _REGION / _URL_STYLE / _USE_SSL - optional object-store settings
+#   QOD_AZURE_ACCOUNT_NAME / QOD_AZURE_CREDENTIAL_CHAIN - optional Azure credential chain
+#                              (with workload identity the webhook adds AZURE_* and a token mount)
 #   HTTP_PROXY / HTTPS_PROXY           - optional egress proxy
 #
 # The DuckDB CLI only serves the build: it pre-installs the node's extensions. The image ships
